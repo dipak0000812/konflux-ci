@@ -1249,6 +1249,14 @@ spec:
                               was added to the batch.
                             format: date-time
                             type: string
+                          distributionRepositories:
+                            description: |-
+                              DistributionRepositories are the release repositories (for example registry.redhat.io/...)
+                              that ReleasePlanAdmissions map to the source component at capture time.
+                              Persisted so the batch can fire with the same Renovate match strings as an immediate nudge.
+                            items:
+                              type: string
+                            type: array
                           from:
                             description: From is the source component name whose build
                               was captured.
@@ -1281,6 +1289,12 @@ spec:
                       description: BatchID is a unique identifier for this batch instance.
                       maxLength: 253
                       minLength: 1
+                      type: string
+                    completedAt:
+                      description: |-
+                        CompletedAt is the timestamp when the nudge PipelineRun for this batch succeeded.
+                        Completed batches are retained for 24 hours from this time for observability.
+                      format: date-time
                       type: string
                     createdAt:
                       description: CreatedAt is the timestamp when this batch was
@@ -1386,6 +1400,7 @@ spec:
                   - StaleReferences: True when spec.nudges reference missing Components (set by the build pipeline controller).
                   - BatchDefaultsSupported: False with reason NotImplemented when spec.batchDefaults is set but not yet applied.
                     The validating webhook also warns on create/update when batchDefaults is present.
+                  - BatchBlocked: True while any active batch is in Blocked phase under failurePolicy Block (ADR 0072).
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -1688,6 +1703,7 @@ rules:
   - serviceaccounts
   verbs:
   - create
+  - delete
   - get
   - list
   - update
@@ -1748,6 +1764,7 @@ rules:
   - appstudio.redhat.com
   resources:
   - environments
+  - releaseplanadmissions
   - releaseplans
   verbs:
   - get
@@ -1763,6 +1780,7 @@ rules:
   - konflux-ci.dev
   resources:
   - componentgroups
+  - components
   - nudgeconfigs
   verbs:
   - get
@@ -1774,24 +1792,19 @@ rules:
   - konflux-ci.dev
   resources:
   - componentgroups/finalizers
+  - components/finalizers
   verbs:
   - update
 - apiGroups:
   - konflux-ci.dev
   resources:
   - componentgroups/status
+  - components/status
   - nudgeconfigs/status
   verbs:
   - get
   - patch
   - update
-- apiGroups:
-  - konflux-ci.dev
-  resources:
-  - components
-  verbs:
-  - get
-  - list
 - apiGroups:
   - pipelinesascode.tekton.dev
   resources:
@@ -1814,8 +1827,10 @@ rules:
   - rolebindings
   verbs:
   - create
+  - delete
   - get
   - list
+  - update
   - watch
 - apiGroups:
   - resolution.tekton.dev
@@ -2275,7 +2290,7 @@ spec:
         - --leader-elector-retry-period=5s
         command:
         - /manager
-        image: quay.io/konflux-ci/integration-service:c20a01c6897c3b86ee7e06c80ef68cc2531c4ff3
+        image: quay.io/konflux-ci/integration-service:604d1424ea7b95c62ebeb7c8ebe610251eb832df
         livenessProbe:
           httpGet:
             path: /healthz
@@ -2359,7 +2374,7 @@ spec:
             - --zap-log-level=debug
             - --pr-snapshots-to-keep=70
             - --non-pr-snapshots-to-keep=640
-            image: quay.io/konflux-ci/integration-service:c20a01c6897c3b86ee7e06c80ef68cc2531c4ff3
+            image: quay.io/konflux-ci/integration-service:604d1424ea7b95c62ebeb7c8ebe610251eb832df
             imagePullPolicy: Always
             name: test-gc
             resources:
